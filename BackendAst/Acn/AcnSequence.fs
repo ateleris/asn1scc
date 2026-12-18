@@ -264,10 +264,13 @@ let private handleAsn1Child
                     | Encode -> varName
                 Some $"{targetParamName}={valueExpr}"
             | AcnParameterDeterminant paramDet ->
+                // A formal of this type passed on to the child: on encode too, where the child may need the value to
+                // write its contents (Wrap2 <INTEGER:len> [] { m <len> [] }, Mid <INTEGER:n> [] { p [size n] }: the
+                // OCTET STRING (CONTAINING ...) of Mid writes n octets; without the argument Mid got its default 0).
                 let paramInScope = t.acnParameters |> List.exists (fun pp -> pp.c_name = paramDet.c_name)
-                match codec, paramInScope with
-                | Decode, true -> Some $"{targetParamName}={paramDet.c_name}"
-                | _ -> None)
+                match paramInScope with
+                | true -> Some $"{targetParamName}={paramDet.c_name}"
+                | false -> None)
         |> List.distinctBy (fun s -> s.Split('=').[0])
 
     let bInlineRequired = lm.lg.isAcnInlineRequired t child.Type.id deps
