@@ -158,6 +158,11 @@ class Asn1Boolean(Asn1Base):
 
     # --- Attribute delegation (for any method/properties bool has) ---
     def __getattr__(self, name):
+        # Only public names are delegated. copy, pickle and dataclasses.asdict probe for hooks such as
+        # __setstate__ on an instance created without __init__; delegating those (or _val itself) would
+        # look up self._val, which is not set yet, and re-enter __getattr__ until RecursionError.
+        if name.startswith('_'):
+            raise AttributeError(f"'{type(self).__name__}' object has no attribute '{name}'")
         return getattr(self._val, name)
 
     # --- Conversion helpers ---
