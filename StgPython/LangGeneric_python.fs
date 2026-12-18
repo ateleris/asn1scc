@@ -1057,13 +1057,13 @@ type LangGeneric_python() =
                 let determinantIsOutside = not (isPrefixOf subId d.determinant.id)
                 match d.dependencyKind with
                 | AcnDepPresence _
-                | AcnDepPresenceStr _ -> dependentIsBelow && determinantIsOutside
+                | AcnDepPresenceStr _
+                | AcnDepChoiceDeterminant _ -> dependentIsBelow && determinantIsOutside
                 | AcnDepIA5StringSizeDeterminant _
                 | AcnDepSizeDeterminant _
                 | AcnDepSizeDeterminant_bit_oct_str_contain _
                 | AcnDepRefTypeArgument _
-                | AcnDepPresenceBool
-                | AcnDepChoiceDeterminant _ -> false)
+                | AcnDepPresenceBool -> false)
         // condition 2 fails: the determinant's local name is shared by another determinant (or it is a parameter)
         let determinantAmbiguous (d: AcnDependency) =
             match d.determinant with
@@ -1151,7 +1151,52 @@ type LangGeneric_python() =
             match readsParentLocal with
             | true -> unsupportedInlineChoiceIds.Add childId |> ignore
             | false -> ()
-        shouldInlineAny || hasExternalSizeDet || isFixedSizeSizable || isDeducedSizable || hasExternalChoicePresenceDet
+        // Also require inlining for a child narrowed by WITH COMPONENTS (at the site, or pushed from an outer WITH
+        // COMPONENTS): a CHOICE alternative made ALWAYS ABSENT (also by PRESENT on another one), or an OPTIONAL
+        // component made PRESENT / ABSENT, at any depth of the child. ACN then encodes the CHOICE index over the
+        // remaining alternatives only and drops the presence bit (C / Ada: `t Body (WITH COMPONENTS {f2 ABSENT})` is a
+        // 1-bit index over {f1, f3}), while the class method that the child would call writes the unnarrowed form:
+        // other bytes than C, and more bits than the parent's REQUIRED_BITS_FOR_ACN_ENCODING when the index shrinks
+        // to 0 bits (buffer overflow). That class is the referenced type's (`c In (WITH COMPONENTS {..., c (...)})`),
+        // the inline type's (an inline CHOICE of In narrowed by W3 ::= In (WITH COMPONENTS {..., ic (...)})), and also
+        // the base class for a reference to a type assignment narrowed itself: `c ChBA` with ChBA ::= ChB (WITH
+        // COMPONENTS ...) is declared and decoded as ASN1SCC_ChB (20-WithComponents/019 Wrap1A, InBA). Inlined, the
+        // decision is taken again for the components inside the inlined body. Fail-closed as the site-selected CHOICEs
+        // above: no ACN parameters or arguments, every class the inlined body names of the code's module; any other
+        // shape keeps the call of the class method.
+        let rec containsNarrowing (t: Asn1AcnAst.Asn1Type) =
+            match t.ActualType.Kind with
+            | Asn1AcnAst.Choice ch ->
+                ch.children |> List.exists (fun c -> c.Optionality = Some Asn1AcnAst.ChoiceAlwaysAbsent || containsNarrowing c.Type)
+            | Asn1AcnAst.Sequence sq ->
+                // only WITH COMPONENTS makes a component ALWAYS PRESENT / ABSENT (019 WA: `opt PRESENT` pushed onto
+                // the alternative of a CHOICE)
+                sq.children |> List.exists (fun c ->
+                    match c with
+                    | Asn1AcnAst.Asn1Child ac ->
+                        (match ac.Optionality with
+                         | Some Asn1AcnAst.AlwaysPresent | Some Asn1AcnAst.AlwaysAbsent -> true
+                         | Some (Asn1AcnAst.Optional _) | None -> false) ||
+                        containsNarrowing ac.Type
+                    | Asn1AcnAst.AcnChild _ -> false)
+            | Asn1AcnAst.SequenceOf so -> containsNarrowing so.child
+            | Asn1AcnAst.Integer _ | Asn1AcnAst.Real _ | Asn1AcnAst.IA5String _ | Asn1AcnAst.NumericString _
+            | Asn1AcnAst.OctetString _ | Asn1AcnAst.NullType _ | Asn1AcnAst.TimeType _ | Asn1AcnAst.BitString _
+            | Asn1AcnAst.Boolean _ | Asn1AcnAst.Enumerated _ | Asn1AcnAst.ObjectIdentifier _
+            | Asn1AcnAst.ReferenceType _ -> false
+        let isNarrowedChild =
+            match childType with
+            | Some ct ->
+                containsNarrowing ct && ct.acnParameters.IsEmpty &&
+                (match ct.Kind with
+                 | Asn1AcnAst.ReferenceType rt -> rt.acnArguments.IsEmpty && rt.resolvedType.acnParameters.IsEmpty
+                 | Asn1AcnAst.Integer _ | Asn1AcnAst.Real _ | Asn1AcnAst.IA5String _ | Asn1AcnAst.NumericString _
+                 | Asn1AcnAst.OctetString _ | Asn1AcnAst.NullType _ | Asn1AcnAst.TimeType _ | Asn1AcnAst.BitString _
+                 | Asn1AcnAst.Boolean _ | Asn1AcnAst.Enumerated _ | Asn1AcnAst.ObjectIdentifier _
+                 | Asn1AcnAst.SequenceOf _ | Asn1AcnAst.Sequence _ | Asn1AcnAst.Choice _ -> true) &&
+                typeInCodeModule ct && inlinedBodyInModule ct.ActualType
+            | None -> false
+        shouldInlineAny || hasExternalSizeDet || isFixedSizeSizable || isDeducedSizable || hasExternalChoicePresenceDet || isNarrowedChild
 
     override this.getExternalField (getExternalField0: ((AcnDependency -> bool) -> string)) (relPath: RelativePath) (o: Asn1AcnAst.Sequence) (p: CodegenScope)=
         match relPath with

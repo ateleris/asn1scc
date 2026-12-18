@@ -1,0 +1,22 @@
+-- NOCOVERAGE (the arms of the ALWAYS ABSENT alternatives are unreachable)
+-- A referenced CHOICE narrowed by WITH COMPONENTS at the site, in the shapes 09-CHOICE/022 and 015 / 019 do not
+-- cover (upstream Issue 438, item 4, Python): one alternative left by PRESENT (the index takes 0 bits), two ABSENT in
+-- an inline SEQUENCE, the element of a SEQUENCE OF, the alternative of a CHOICE, and a type assignment narrowed the
+-- same way. PDU7: a named CHOICE whose determinant is given at the site, without a constraint. ACN encodes the index
+-- over the remaining alternatives only. The Python backend called the referenced type's class method, which writes
+-- the index over all of them: other bytes than C (PDU1: 10 bits instead of 9) and, when the index shrinks to 0 bits,
+-- more bits than the buffer holds (PDU2, PDU4); PDU7 decoded with a keyword the class method does not take.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+Sel  ::= ENUMERATED { f1, f2, f3 }
+Body ::= CHOICE { f1 INTEGER (0..255), f2 INTEGER (0..255), f3 BOOLEAN }
+PDU1 ::= SEQUENCE { t Body (WITH COMPONENTS {f2 ABSENT}) }
+PDU2 ::= SEQUENCE { t Body (WITH COMPONENTS {f1 PRESENT}) }
+PDU3 ::= SEQUENCE { t Body (WITH COMPONENTS {..., f1 (0..10)}) }
+PDU4 ::= SEQUENCE { inner SEQUENCE { t Body (WITH COMPONENTS {f2 ABSENT, f3 ABSENT}) } }
+PDU5 ::= SEQUENCE (SIZE (1..3)) OF Body (WITH COMPONENTS {..., f1 (0..10), f3 ABSENT})
+PDU6 ::= CHOICE { a Body (WITH COMPONENTS {f2 ABSENT}), b BOOLEAN }
+Body2 ::= Body (WITH COMPONENTS {f2 ABSENT})
+PDU7 ::= SEQUENCE { t Body }
+END
+
+--TCLS     PDU7 [] { sel Sel [encoding pos-int, size 8], t [determinant sel] }
