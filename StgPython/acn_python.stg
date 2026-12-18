@@ -1214,10 +1214,12 @@ if <p>.kind == <sChildID>:
     <sChildContent>
 >>
 
+/* choice_selector / choice_value: see ChoiceChild_Enum_decode (the arms get the field path, Choice_decode the decode
+   local, which differ when a CHOICE narrowed at the site is decoded inline in its parent) */
 ChoiceChild_decode(p, sAcc, sChildID, nChildIndex, nIndexSizeInBits, nLastItemIndex, sChildContent, sChildName, sChildTypeDef, sChoiceTypeName, sChildInitExpr) ::= <<
-if <p>_choice_index == <nChildIndex>:
+if choice_selector == <nChildIndex>:
     <sChildContent>
-    <p> = cls(kind=<sChildID>, data=instance_<sChildName>)
+    choice_value = <sChoiceTypeName>(kind=<sChildID>, data=instance_<sChildName>)
 >>
 
 sequence_call_post_encoding_function_prototype(sTypedefName, sFncName, sExtFuncsPositionsTypeName) ::= <<
@@ -1232,10 +1234,11 @@ Choice_encode(p, sAcc, arrsChildren, nLastItemIndex, sChoiceIndexName, td/*:FE_C
 
 Choice_decode(p, sAcc, arrsChildren, nLastItemIndex, sChoiceIndexName, td/*:FE_ChoiceTypeDefinition*/, nIndexSizeInBits, sErrCode) ::= <<
 decode_result = codec.decode_constrained_whole_number(0, <nLastItemIndex>)
-<CheckDecodeResult(p=p+"_choice_index", sInp="decode_result", sErrCode=sErrCode, sType="int")>
+<CheckDecodeResult(p="choice_selector", sInp="decode_result", sErrCode=sErrCode, sType="int")>
 <arrsChildren: {ch|<ch>}; separator="\nel">
 else:
     raise Asn1InvalidValueException(f"Invalid choice index (Error {cls.DecodeConstants.<sErrCode>})")
+<p> = choice_value
 >>
 
 /* Choice with presence determinants */
@@ -1283,17 +1286,23 @@ Choice_Enum_encode(p, sAcc, arrsChildren, sEnmExtFld, td/*:FE_ChoiceTypeDefiniti
 <arrsChildren; separator="\nel">
 >>
 
+/* The selector and the decoded CHOICE go through choice_selector / choice_value, not through <p>: the arms get the
+   field path (e.g. instance_PDU1.t) while Choice_Enum_decode gets the decode local (instance_PDU1_t), and they differ
+   when the CHOICE is decoded inline in its parent (determinant given at the site). A nested CHOICE reuses both names
+   safely: an if / elif chain reads choice_selector only before an arm runs, and choice_value is read right after the
+   chain that set it. */
 ChoiceChild_Enum_decode(p, sAcc, sEnmName, sChildID, sChildBody, sChildName, sChildTypeDef, sChoiceTypeName, sChildInitExpr) ::= <<
-if <p> == <sEnmName>:
+if choice_selector == <sEnmName>:
     <sChildBody>
-    <p> = cls(kind=<sChildID>, data=instance_<sChildName>)
+    choice_value = <sChoiceTypeName>(kind=<sChildID>, data=instance_<sChildName>)
 >>
 
 Choice_Enum_decode(p, sAcc, arrsChildren, sEnmExtFld, td/*:FE_ChoiceTypeDefinition*/, sErrCode, bIsDeferred, soCovExempt) ::= <<
-<p> = getattr(<sEnmExtFld>, 'val', <sEnmExtFld>)
+choice_selector = getattr(<sEnmExtFld>, 'val', <sEnmExtFld>)
 <arrsChildren; separator="\nel">
 else:
     raise Asn1InvalidValueException(f"No matching enum choice alternative (Error {cls.DecodeConstants.<sErrCode>})")
+<p> = choice_value
 >>
 
 /* Updates */

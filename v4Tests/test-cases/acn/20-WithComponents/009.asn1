@@ -1,4 +1,4 @@
--- NOCOVERAGE C_ADA_ONLY (the f2 selector arms are unreachable: f2 is ABSENT at the site)
+-- NOCOVERAGE (the f2 selector arms are unreachable: f2 is ABSENT at the site)
 -- A reference with a WITH COMPONENT(S) constraint takes its ACN encoding properties only from the reference site,
 -- not from the referenced type: an ACN parameter of the referenced type that only the referenced type's own ACN
 -- spec used has no consumer at such a site. The compiler crashed ("Could not find dependency for parameter
