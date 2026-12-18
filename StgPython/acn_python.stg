@@ -1418,16 +1418,28 @@ arr = bytearray(codec.get_bitstream_buffer())
 codec = _codec_save
 >>
 
+/* The contents are encoded here, into a temporary codec of their own, not taken from the `arr` of the size field's
+   update: when the size is an ACN parameter of this type (`Wrap1 <INTEGER:len> [] { p [size len] }`), the update runs
+   in the caller's method and its buffer is not in scope here (NameError: arr). The update encoded the same value with
+   the same function, so the size it wrote matches these bytes. */
 octet_string_containing_ext_field_func_encode(p, sFuncName, sReqBytesForUperEncoding, nReqBytes, sExtField, sErrCode, soInner, bDeducedContent) ::= <<
+<if(soInner)>
+_codec_save = codec
+codec = ACNEncoder.of_size(max(<nReqBytes>, int(<sExtField>)))
+<soInner>
+_contained_bytes = bytearray(codec.get_bitstream_buffer())
+codec = _codec_save
+codec.encode_octet_string_no_length_vec(_contained_bytes, int(<sExtField>))
+<else>
 codec.encode_octet_string_no_length_vec(arr, int(<sExtField>))
+<endif>
 >>
 
 octet_string_containing_ext_field_func_decode(p, sFuncName, sReqBytesForUperEncoding, nReqBytes, sExtField, sErrCode, soInner, bDeducedContent) ::= <<
 _decoded_bytes_result = codec.decode_octet_string_no_length_vec(<sExtField>)
-if not _decoded_bytes_result.success or _decoded_bytes_result.decoded_value is None:
-    return Asn1ConstraintValidResult(is_valid=False, error_code=<sErrCode>)
+<CheckDecodeResult(p="_contained_bytes", sInp="_decoded_bytes_result", sErrCode=sErrCode, sType="")>
 _codec_save = codec
-codec = ACNDecoder.from_buffer(bytearray(_decoded_bytes_result.decoded_value))
+codec = ACNDecoder.from_buffer(bytearray(_contained_bytes))
 <soInner>
 codec = _codec_save
 >>
